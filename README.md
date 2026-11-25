@@ -18,6 +18,8 @@ Mac to Android, iPhone to Windows, Linux to anything. Over your own Wi-Fi, end-t
 
 ## A look around
 
+<p align="center"><img src="docs/screenshots/demo.gif" alt="A phone opens the QR link, sends a photo, and it lands in the laptop's inbox seconds later" width="100%"></p>
+
 <p align="center"><img src="docs/screenshots/city.jpg" alt="The Rooftop city by day and at night, with received files on billboards" width="100%"></p>
 
 <p align="center"><img src="docs/screenshots/phones.jpg" alt="Three phones: a file sent just to you, choosing several people in Send to, and the encrypted chat" width="100%"></p>
