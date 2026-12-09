@@ -50,6 +50,8 @@ Phones must be on the same Wi-Fi or hotspot as the computer. Some school, office
 
 ### No Wi-Fi at all? Rooftop Direct
 
+<p align="center"><img src="docs/screenshots/direct.jpg" alt="Rooftop Direct on a phone: press Start, scan the first code to join the Wi-Fi, scan the second to open Rooftop; on a Mac, guided steps instead" width="100%"></p>
+
 Open the **Direct** tab next to **Wi-Fi** on the host's page and press **Start**. The host makes its own Wi-Fi network with a random password and shows two steps: scan the first QR code (or type the network name and password) to join the network, then scan the second to open Rooftop. No router, internet or mobile data is needed, and guests need nothing but their camera and browser. Phones may warn that the network has "no internet"; tell them to stay connected. Encryption, the PIN and the link key work exactly as on Wi-Fi.
 
 What Rooftop can do depends on the device. It checks first and only offers **Start** where it will work; everywhere else it explains why and shows the steps to do it by hand.
