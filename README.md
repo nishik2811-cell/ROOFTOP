@@ -2,6 +2,8 @@
 
 <h1 align="center">Rooftop</h1>
 
+<p align="center"><a href="https://github.com/nishik2811-cell/ROOFTOP/actions/workflows/ci.yml"><img src="https://github.com/nishik2811-cell/ROOFTOP/actions/workflows/ci.yml/badge.svg" alt="CI status"></a></p>
+
 <p align="center"><b>AllDrop: AirDrop for all your devices.</b><br>
 Mac to Android, iPhone to Windows, Linux to anything. Over your own Wi-Fi, end-to-end encrypted, no app to install on phones.</p>
 
@@ -105,7 +107,7 @@ Run the checks:
 java src/rooftop/SelfTest.java
 ```
 
-The browser checks need Playwright and a running Rooftop. They use their own test devices, but `test/e2e-browser.mjs` only runs its session-reset part with `ROOFTOP_TEST_RESET=1`, because ending a session deletes the host's received files.
+The browser checks need Node.js 20 or newer, Playwright and a running Rooftop. Install Playwright and its browser once with `npm ci` and `npx playwright install chromium`. They use their own test devices, but `test/e2e-browser.mjs` only runs its session-reset part with `ROOFTOP_TEST_RESET=1`, because ending a session deletes the host's received files.
 
 ```bash
 node test/e2e-browser.mjs
@@ -115,9 +117,12 @@ node test/transfer-state.mjs
 node test/layout-check.mjs
 node test/twins-browser.mjs
 node test/file-type-browser.mjs
+node test/names-browser.mjs
 ```
 
 Set `ROOFTOP_PLAYWRIGHT=/path/to/playwright/index.mjs` if Playwright is not installed in the project, and `ROOFTOP_BROWSER_CHANNEL=chrome` to use the Chrome already on the computer.
+
+GitHub Actions runs all of this on every push and pull request (`.github/workflows/ci.yml`): it compiles the Java code on Java 22 and 25 and runs the self-test, starts a fresh Rooftop and runs every browser check above against it, and checks that the Android app still builds. The CI build signs with a throwaway key, so it does not replace `Rooftop.apk`. `test/speed-browser.mjs` is a benchmark and is not part of CI.
 
 Build the Android app (needs a JDK and the Android SDK with platform 35 and build-tools 35.0.0):
 
