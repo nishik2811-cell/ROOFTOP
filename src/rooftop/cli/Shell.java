@@ -24,6 +24,7 @@ import rooftop.model.ReceivedItem;
 import rooftop.model.TextPayload;
 import rooftop.model.Transfer;
 import rooftop.ui.RadarApplet;
+import rooftop.util.QrCode;
 import rooftop.util.Texts;
 
 /** Terminal commands. Reflection turns every @Command method into a command named after the method. */
@@ -146,6 +147,39 @@ public class Shell {
     @Command(help = "show the QR code, links and PIN again")
     void qr(String rest) throws IOException {
         app.printBanner();
+    }
+
+    @Command(usage = "[on|off|check]", help = "Rooftop Direct: this PC makes its own Wi-Fi network")
+    void direct(String rest) throws IOException {
+        rooftop.direct.Direct direct = app.direct();
+        switch (rest.toLowerCase(java.util.Locale.ROOT)) {
+            case "on" -> {
+                System.out.println("  starting Rooftop Direct...");
+                direct.startAndWait();
+            }
+            case "off" -> direct.stop();
+            case "check" -> direct.recheck();
+            case "" -> { }
+            default -> throw new UsageException();
+        }
+        rooftop.direct.Capability can = direct.capability();
+        switch (direct.state()) {
+            case ON -> {
+                System.out.println("  Rooftop Direct is on" + (direct.own() ? " (your own hotspot)" : "") + ".");
+                System.out.println("  1. Join the Wi-Fi: scan this code, or pick " + direct.ssid()
+                        + (direct.password().isEmpty() ? " (open)" : " with password " + direct.password()));
+                System.out.println(QrCode.toTerminal(QrCode.encode(direct.wifiQrText())));
+                String url = app.web().phoneUrl(direct.ip());
+                System.out.println("  2. Open Rooftop: scan this code, or open " + url + "   PIN " + app.pins().pin());
+                System.out.println(QrCode.toTerminal(QrCode.encode(url)));
+                System.out.println("  'direct off' goes back to your Wi-Fi.");
+            }
+            case FAILED -> System.out.println("  Rooftop Direct is off: " + direct.failure() + (direct.advice() != null ? " " + direct.advice() : ""));
+            default -> System.out.println(can.canCreate()
+                    ? "  Rooftop Direct is off. 'direct on' makes a Wi-Fi network from this PC (" + can.method() + ")."
+                    + (can.existing() != null ? " A hotspot is already on (" + can.existing() + "); Rooftop leaves it alone." : "")
+                    : "  Rooftop Direct cannot start here: " + can.reason() + " Open the page (web) for the manual steps.");
+        }
     }
 
     @Command(help = "end this session: new PIN, phones disconnected, messages and files cleared")

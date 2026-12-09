@@ -34,6 +34,7 @@ public class Rooftop {
     private final WebServer web = new WebServer(this);
     private final Inbox inbox;
     private final SealedBox sealed;
+    private final rooftop.direct.Direct direct;
     private final java.nio.channels.FileChannel ownership; // held for the process lifetime; never unlink the lock file
 
     private static java.nio.channels.FileChannel processOwnership;
@@ -73,6 +74,11 @@ public class Rooftop {
             ownership.close();
             throw e;
         }
+        // Rooftop Direct: its own Wi-Fi network. Its address gets its own QR code; ending a session leaves it as it is.
+        this.direct = new rooftop.direct.Direct(platform.hotspot(), rooftop.direct.Hotspots::addresses, () -> {
+            Network.setDirectIp(direct().ip());
+            changed();
+        }, log::add);
     }
 
     public void start() throws IOException {
@@ -80,6 +86,8 @@ public class Rooftop {
         new TransferServer(this).start();
         sendQueue.start();
         web.start();
+        // a network Rooftop made is switched off on exit, and the previous Wi-Fi comes back
+        Runtime.getRuntime().addShutdownHook(new Thread(direct::shutdown, "rooftop-direct-exit"));
         printBanner();
     }
 
@@ -153,6 +161,10 @@ public class Rooftop {
         String text = platform.clipboard();
         if (text != null) return text;
         return inbox.texts().stream().findFirst().map(ReceivedText::text).orElse("");
+    }
+
+    public rooftop.direct.Direct direct() {
+        return direct;
     }
 
     public Platform platform() {

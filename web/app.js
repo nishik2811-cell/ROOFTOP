@@ -3299,6 +3299,7 @@ let hostPinCode = '';
 async function loadConnect() {
   try {
     const info = await (await call('/api/connect')).json();
+    renderDirect(info);
     if (hostUrl && info.url !== hostUrl) toast('Network changed. New QR code ready', 5000);
     hostQrRows = info.qr;
     hostPinCode = info.pin;
@@ -3314,8 +3315,7 @@ async function loadConnect() {
       ? 'Phones must be on the same Wi-Fi or hotspot as this PC. Switch networks and this code updates on its own.'
       : 'HTTPS could not start, so phones cannot connect. See the Rooftop terminal for the reason.';
     drawQr($('#hostQr'), info.qr);
-    const large = $('#hostQrLarge');
-    if (large && $('#sheet-qr')?.open) drawQr(large, info.qr);
+    if (bigQr === 'wifi') showBigQr('wifi');
   } catch {
     $('#hostNet').textContent = 'Rooftop is not answering. Is it still running in the terminal?';
   }
@@ -3342,12 +3342,141 @@ function copyHostPin() {
 $('#copyUrl').addEventListener('click', () => copyText(hostUrl));
 $('#copyPin')?.addEventListener('click', copyHostPin);
 $('#hostPin')?.addEventListener('click', copyHostPin);
-$('#hostQrWrap')?.addEventListener('click', () => {
-  if (hostQrRows) {
-    openSheet('qr');
-    const large = $('#hostQrLarge');
-    if (large) drawQr(large, hostQrRows);
+$('#hostQrWrap')?.addEventListener('click', () => { if (hostQrRows) showBigQr('wifi', true); });
+
+/* ---- Rooftop Direct: this device's own Wi-Fi network, two codes to scan ---- */
+let directInfo = null;   // the last /api/connect answer while Direct matters
+let directState = '';
+let directPoll = 0;
+let bigQr = '';          // which code the large QR sheet shows: wifi, join (Direct Wi-Fi) or open (Direct link)
+const connectModeKey = 'rooftop-connect-mode';
+
+function showConnectMode(mode, remember) {
+  const direct = mode === 'direct';
+  $('#modeWifi').setAttribute('aria-selected', String(!direct));
+  $('#modeDirect').setAttribute('aria-selected', String(direct));
+  $('#wifiMode').hidden = direct;
+  $('#directMode').hidden = !direct;
+  $('#hostNet').hidden = direct;
+  if (remember) try { localStorage.setItem(connectModeKey, mode); } catch { /* private window: not remembered */ }
+}
+$('#modeWifi').addEventListener('click', () => showConnectMode('wifi', true));
+$('#modeDirect').addEventListener('click', () => showConnectMode('direct', true));
+try { if (localStorage.getItem(connectModeKey) === 'direct') showConnectMode('direct', false); } catch { /* fine */ }
+
+function showBigQr(which, open) {
+  const info = directInfo;
+  let rows, title, pin, url;
+  if (which === 'join' && info?.wifiQr) {
+    rows = info.wifiQr; title = 'Step 1 · Join the Wi-Fi';
+    pin = info.direct.password ? ['Password ', el('strong', {}, info.direct.password)] : ['Open network'];
+    url = `Network ${info.direct.ssid}`;
+  } else if (which === 'open' && info?.directQr) {
+    rows = info.directQr; title = 'Step 2 · Open Rooftop';
+    pin = ['PIN ', el('strong', {}, info.pin)]; url = info.directUrl;
+  } else if (which === 'wifi' && hostQrRows) {
+    rows = hostQrRows; title = 'Scan to connect';
+    pin = ['PIN ', el('strong', { id: 'hostPinLarge' }, hostPinCode)]; url = hostUrl;
+  } else return;
+  if (!open && !$('#sheet-qr')?.open) { bigQr = ''; return; }
+  bigQr = which;
+  $('#qr-title').textContent = title;
+  $('.qr-modal-pin').replaceChildren(...pin);
+  $('#hostUrlLarge').textContent = url;
+  if (open) openSheet('qr');
+  drawQr($('#hostQrLarge'), rows);
+}
+$('#wifiQrWrap').addEventListener('click', () => showBigQr('join', true));
+$('#directQrWrap').addEventListener('click', () => showBigQr('open', true));
+
+function renderDirect(info) {
+  const d = info.direct;
+  if (!d) return;
+  directInfo = info;
+  const was = directState;
+  directState = d.state;
+  if (!was && (d.state === 'on' || d.state === 'starting')) showConnectMode('direct', false); // it was on before a reload
+  if (was === 'on' && d.state === 'failed') toast('Rooftop Direct stopped: ' + d.failure, 7000);
+  if (was === 'starting' && d.state === 'on') toast('Rooftop Direct is on. Phones scan step 1, then step 2', 5000);
+  $('#directDot').hidden = d.state !== 'on';
+  const off = d.state === 'off', failed = d.state === 'failed', on = d.state === 'on', starting = d.state === 'starting';
+  $('#directOff').hidden = !(off && d.canCreate);
+  $('#directGuide').hidden = !(off && !d.canCreate);
+  $('#directFailed').hidden = !failed;
+  $('#directOn').hidden = !on;
+  $('#directOwnBox').hidden = on;
+  const where = d.platform === 'Android' ? 'this phone' : 'this computer';
+  $('#directStatus').textContent = starting
+    ? (d.platform === 'Android' ? 'Starting Rooftop Direct… If Android asks for a permission, allow it.' : 'Starting Rooftop Direct…')
+    : '';
+  if (off && d.canCreate) {
+    const notes = {
+      Linux: 'Uses NetworkManager with a random password. This PC leaves its current Wi-Fi while Rooftop Direct is on, and reconnects when you stop.',
+      Windows: 'Uses Windows Mobile Hotspot with a random password. Your own Mobile Hotspot name and password come back when you stop.',
+      Android: 'Android picks the network name and a random password. Your Wi-Fi settings come back when you stop.',
+    };
+    $('#directNote').textContent = (notes[d.platform] || `Makes a network from ${where} with a random password.`)
+      + (d.existing ? ` A hotspot is already on here (${d.existing}); Rooftop never switches it off. Use it below as your own hotspot.` : '');
   }
+  if (off && !d.canCreate) {
+    $('#directCannot').textContent = d.reason || 'Rooftop cannot make a network here.';
+    $('#directSteps').replaceChildren(...(d.guide || []).map((t) => el('li', {}, t)));
+    $('#directOwnBox').open = true;
+  }
+  if (failed) {
+    $('#directWhy').textContent = d.failure || 'Rooftop Direct could not start.';
+    $('#directAdvice').textContent = d.advice || '';
+    $('#directRetry').hidden = !d.canCreate;
+  }
+  if (on) {
+    const phones = state?.devices?.filter((x) => x.kind !== 'PC').length || 0;
+    $('#directLive').textContent = (d.own ? `On · your hotspot` : 'On') + ` · ${phones} ${phones === 1 ? 'device' : 'devices'} joined`;
+    $('#directStop').textContent = d.own ? 'Stop using it' : 'Stop';
+    $('#directSsid').textContent = d.ssid;
+    $('#directPass').textContent = d.password;
+    $('#directPassRow').hidden = !d.password;
+    $('#directUrl').textContent = info.directUrl;
+    $('#directPin').textContent = info.pin;
+    $('#wifiQrWrap').hidden = !info.wifiQr; // a name and password too long for a code: phones type them instead
+    if (info.wifiQr) drawQr($('#wifiQr'), info.wifiQr);
+    drawQr($('#directQr'), info.directQr);
+    if (bigQr === 'join' || bigQr === 'open') showBigQr(bigQr);
+  } else if (bigQr === 'join' || bigQr === 'open') {
+    $('#sheet-qr')?.close(); bigQr = '';
+  }
+  // while it starts, follow along every second instead of every five
+  clearTimeout(directPoll);
+  if (starting) directPoll = setTimeout(loadConnect, 1000);
+}
+
+async function directAction(action, body) {
+  let info;
+  try {
+    info = await (await call('/api/direct/' + action, { method: 'POST', body })).json();
+  } catch (e) {
+    let message = '';
+    try { message = JSON.parse(e.message).error; } catch { /* not ours */ }
+    if (!message) toast('Rooftop is not answering. Is it still running?');
+    return { error: message || 'Rooftop is not answering.' };
+  }
+  renderDirect(info);
+  hostUrl = ''; // the Wi-Fi link may change too
+  loadConnect();
+  return null;
+}
+$('#directStart').addEventListener('click', () => directAction('start'));
+$('#directRetry').addEventListener('click', () => directAction('start'));
+$('#directStop').addEventListener('click', () => directAction('stop'));
+$('#directCheck').addEventListener('click', () => directAction('check'));
+$('#directUseWifi').addEventListener('click', async () => { await directAction('stop'); showConnectMode('wifi', true); });
+$('#copySsid').addEventListener('click', () => { copyText(directInfo?.direct?.ssid || ''); toast('Network name copied'); });
+$('#copyPass').addEventListener('click', () => { copyText(directInfo?.direct?.password || ''); toast('Password copied'); });
+$('#copyDirectUrl').addEventListener('click', () => copyText(directInfo?.directUrl || ''));
+$('#directOwnForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = await directAction('own', $('#ownSsid').value.trim() + '\n' + $('#ownPass').value);
+  $('#ownError').hidden = !err;
+  if (err) $('#ownError').textContent = err.error || 'That did not work.';
 });
 
 // Ending a session takes two clicks, so a stray click cannot kick everyone off.

@@ -28,4 +28,9 @@ public interface Platform {
     default String localSecret() {
         return null;
     }
+
+    /** How this device makes its own Wi-Fi network for Rooftop Direct; by default it cannot. */
+    default rooftop.direct.Hotspot hotspot() {
+        return new rooftop.direct.NoHotspot(deviceName());
+    }
 }

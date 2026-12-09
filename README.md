@@ -48,6 +48,23 @@ Phones must be on the same Wi-Fi or hotspot as the computer. Some school, office
 
 `Rooftop.apk` is an Android app (Android 10 and newer) that hosts a session on the phone itself. Other phones and iPhones join it the same way, through their browser.
 
+### No Wi-Fi at all? Rooftop Direct
+
+Open the **Direct** tab next to **Wi-Fi** on the host's page and press **Start**. The host makes its own Wi-Fi network with a random password and shows two steps: scan the first QR code (or type the network name and password) to join the network, then scan the second to open Rooftop. No router, internet or mobile data is needed, and guests need nothing but their camera and browser. Phones may warn that the network has "no internet"; tell them to stay connected. Encryption, the PIN and the link key work exactly as on Wi-Fi.
+
+What Rooftop can do depends on the device. It checks first and only offers **Start** where it will work; everywhere else it explains why and shows the steps to do it by hand.
+
+| Host | Rooftop Direct | Limits |
+|---|---|---|
+| Android app | Starts a local hotspot itself | Android picks the network name and password. Needs the *Nearby devices* permission (Android 13+) or *Location* switched on (Android 10–12). It cannot start while the phone's own hotspot is on, and never turns that off. |
+| Linux | Starts a hotspot through NetworkManager | Needs NetworkManager and a Wi-Fi card that can act as an access point. The computer leaves its Wi-Fi network while Direct is on and reconnects when you stop. |
+| Windows 10 / 11 | Starts Windows Mobile Hotspot | Windows needs a network connection to share (Wi-Fi or Ethernet, with or without internet). If you already use Mobile Hotspot, Rooftop leaves it alone; when Rooftop's own hotspot stops, your previous hotspot name and password are put back. |
+| macOS | Guided steps only | macOS has no supported way for an app to start a hotspot. Use *Internet Sharing* (System Settings, General, Sharing) or a phone's hotspot, then choose **Use my own hotspot**. |
+
+**Use my own hotspot** works on every system: turn on any hotspot yourself (a phone's, or the computer's), type its name and password, and Rooftop shows the same two QR codes. Rooftop never switches off a hotspot it did not start, also not when a session ends. Stopping Direct goes back to the Wi-Fi view.
+
+From the terminal, `direct` shows the state and both QR codes, `direct on` starts, `direct off` stops and `direct check` checks the device again.
+
 ## What you can do
 
 - **Send to anyone, a few people, or everyone.** Files sent just to you are marked **FOR YOU** in your city.
@@ -118,6 +135,7 @@ node test/layout-check.mjs
 node test/twins-browser.mjs
 node test/file-type-browser.mjs
 node test/names-browser.mjs
+node test/direct-browser.mjs
 ```
 
 Set `ROOFTOP_PLAYWRIGHT=/path/to/playwright/index.mjs` if Playwright is not installed in the project, and `ROOFTOP_BROWSER_CHANNEL=chrome` to use the Chrome already on the computer.

@@ -25,19 +25,37 @@ public final class Network {
         return result;
     }
 
-    /** The IP on the default route (Wi-Fi or hotspot, not Docker or VPN). Connecting UDP sends no packet. */
+    /** This device's address on its Rooftop Direct network while that is on (see rooftop.direct.Direct), else null. */
+    private static volatile String directIp;
+
+    public static void setDirectIp(String ip) {
+        directIp = ip;
+    }
+
+    /**
+     * The IP on the default route (Wi-Fi or hotspot, not Docker or VPN). Connecting UDP sends no packet. The Rooftop
+     * Direct network has its own QR code, so it is left out here unless it is the only network this device is on.
+     */
     public static String lanIp() throws SocketException {
         List<String> candidates = new ArrayList<>();
         for (InterfaceAddress ia : lanAddresses())
             if (ia.getAddress() instanceof Inet4Address) candidates.add(ia.getAddress().getHostAddress());
+        String routed = null;
         try (DatagramSocket probe = new DatagramSocket()) {
             probe.connect(InetAddress.getByName("192.0.2.1"), 9);
-            String routed = probe.getLocalAddress().getHostAddress();
-            if (candidates.contains(routed)) return routed; // a phone on mobile data routes elsewhere; skip that
+            routed = probe.getLocalAddress().getHostAddress();
         } catch (Exception ignored) {
             // no default route, e.g. this device is the hotspot
         }
-        return candidates.isEmpty() ? "localhost" : candidates.get(0);
+        return choose(candidates, routed, directIp);
+    }
+
+    /** The pick behind {@link #lanIp}: the routed address if it is a real card (a phone on mobile data routes elsewhere). */
+    public static String choose(List<String> candidates, String routed, String direct) {
+        List<String> usable = new ArrayList<>(candidates);
+        if (direct != null && usable.size() > 1) usable.remove(direct);
+        if (routed != null && usable.contains(routed)) return routed;
+        return usable.isEmpty() ? "localhost" : usable.get(0);
     }
 
     public static List<String> otherAddresses(String chosen) throws SocketException {

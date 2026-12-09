@@ -70,6 +70,33 @@ for (const [w, h] of SIZES) {
     await ctx.close();
   }
 }
+// Rooftop Direct on the PC's page, off and on (a hotspot typed in by hand, so no network is switched): nothing scrolls
+// sideways, and nothing in the connect card spills out of it
+const direct = (on) => fetch('http://localhost:8080/api/direct/' + (on ? 'own' : 'stop'), { method: 'POST', body: on ? 'A rather long hotspot name!\nkx7m-p2qa-9vte' : '' });
+for (const on of [false, true]) {
+  await direct(on);
+  for (const [w, h] of SIZES) {
+    const { p, ctx } = await open('http://localhost:8080/', w, h);
+    await p.click('#modeDirect');
+    await p.waitForTimeout(300);
+    const m = await p.evaluate(() => {
+      const card = document.querySelector('.connect-card').getBoundingClientRect();
+      const spill = [...document.querySelectorAll('.connect-card *')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && !el.closest('[hidden], details:not([open]) > :not(summary)') && (r.left < card.left - 1 || r.right > card.right + 1);
+      }).map((el) => el.id || el.className || el.tagName);
+      return { sideways: document.documentElement.scrollWidth - innerWidth, spill };
+    });
+    await p.locator('.connect-card').screenshot({ path: join(shots, `pc-direct-${on ? 'on' : 'off'}-${w}x${h}.png`) });
+    const problems = [];
+    if (m.sideways > 1) problems.push(`scrolls sideways by ${m.sideways}px`);
+    if (m.spill.length) problems.push('spills out of the card: ' + [...new Set(m.spill)].slice(0, 5).join(', '));
+    check(!problems.length, `${String(w).padStart(4)}x${h} Rooftop Direct ${on ? 'on' : 'off'}: ${problems.length ? problems.join('; ') : 'fits the card'}`);
+    await ctx.close();
+  }
+}
+await direct(false);
+
 // the opening screen's slider: a short drag springs back, a full drag enters the city
 for (const [w, h] of [[390, 844], [1440, 900]]) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: w, height: h } });

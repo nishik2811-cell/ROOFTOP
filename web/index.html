@@ -156,9 +156,68 @@
    <div class="host-stick">
     <section class="host-card connect-card">
       <h2>Scan to connect</h2>
+      <div class="mode-switch" role="tablist" aria-label="How phones connect">
+        <button type="button" role="tab" id="modeWifi" aria-selected="true" aria-controls="wifiMode">Wi-Fi</button>
+        <button type="button" role="tab" id="modeDirect" aria-selected="false" aria-controls="directMode" title="Rooftop Direct: this device makes its own Wi-Fi network">Direct<span class="direct-dot" id="directDot" hidden></span></button>
+      </div>
+      <div class="mode-pane" id="wifiMode" role="tabpanel" aria-labelledby="modeWifi">
       <div class="qr-wrap" id="hostQrWrap" title="Click to enlarge QR code"><canvas id="hostQr" width="480" height="480" aria-label="QR code that opens Rooftop on a phone"></canvas></div>
       <p class="host-url"><span id="hostUrl">Starting</span><button class="icon-btn" type="button" id="copyUrl" aria-label="Copy link"><svg class="i"><use href="#i-copy"/></svg></button></p>
       <p class="host-pin">PIN <strong id="hostPin" title="Click to copy PIN">------</strong><button class="icon-btn" type="button" id="copyPin" aria-label="Copy PIN"><svg class="i"><use href="#i-copy"/></svg></button></p>
+      </div>
+      <div class="mode-pane direct" id="directMode" role="tabpanel" aria-labelledby="modeDirect" hidden>
+        <p class="direct-lead"><b>Rooftop Direct.</b> This device makes its own Wi-Fi network. Phones join it, then open Rooftop. No router, internet or mobile data needed.</p>
+        <p class="direct-status" id="directStatus" role="status" aria-live="polite"></p>
+        <div class="direct-off" id="directOff" hidden>
+          <button class="btn btn-primary direct-go" type="button" id="directStart">Start Rooftop Direct</button>
+          <p class="direct-note" id="directNote"></p>
+        </div>
+        <div class="direct-failed" id="directFailed" hidden>
+          <p class="direct-why" id="directWhy"></p>
+          <p class="direct-note" id="directAdvice"></p>
+          <div class="btn-row">
+            <button class="btn btn-primary" type="button" id="directRetry">Try again</button>
+            <button class="btn" type="button" id="directUseWifi">Use Wi-Fi instead</button>
+          </div>
+        </div>
+        <div class="direct-guide" id="directGuide" hidden>
+          <p class="direct-why" id="directCannot"></p>
+          <ol class="direct-steps" id="directSteps"></ol>
+          <button class="btn btn-small" type="button" id="directCheck">Check again</button>
+        </div>
+        <div class="direct-on" id="directOn" hidden>
+          <div class="direct-bar">
+            <span class="direct-live"><span class="direct-dot"></span><span id="directLive">On</span></span>
+            <button class="btn btn-small" type="button" id="directStop">Stop</button>
+          </div>
+          <ol class="direct-join">
+            <li>
+              <h3><span class="step-n">1</span> Join the Wi-Fi</h3>
+              <div class="qr-wrap" id="wifiQrWrap" title="Click to enlarge"><canvas id="wifiQr" width="480" height="480" aria-label="QR code that joins the Rooftop Direct Wi-Fi"></canvas></div>
+              <p class="cred">Network <strong id="directSsid"></strong><button class="icon-btn" type="button" id="copySsid" aria-label="Copy network name"><svg class="i"><use href="#i-copy"/></svg></button></p>
+              <p class="cred" id="directPassRow">Password <strong id="directPass"></strong><button class="icon-btn" type="button" id="copyPass" aria-label="Copy password"><svg class="i"><use href="#i-copy"/></svg></button></p>
+            </li>
+            <li>
+              <h3><span class="step-n">2</span> Open Rooftop</h3>
+              <div class="qr-wrap" id="directQrWrap" title="Click to enlarge"><canvas id="directQr" width="480" height="480" aria-label="QR code that opens Rooftop over Rooftop Direct"></canvas></div>
+              <p class="host-url"><span id="directUrl"></span><button class="icon-btn" type="button" id="copyDirectUrl" aria-label="Copy link"><svg class="i"><use href="#i-copy"/></svg></button></p>
+              <p class="host-pin">PIN <strong id="directPin">------</strong></p>
+            </li>
+          </ol>
+          <p class="direct-note">Phones may warn that this network has no internet. That is expected: choose to stay connected. Everything stays end-to-end encrypted as before.</p>
+        </div>
+        <details class="join-box direct-own" id="directOwnBox">
+          <summary class="session-btn">Use my own hotspot</summary>
+          <p>Turned on a hotspot yourself (a phone's, or this computer's)? Type its name and password, and Rooftop shows them as a code phones scan to join. Rooftop never switches your hotspot off.</p>
+          <form class="name-form" id="directOwnForm">
+            <label for="ownSsid">Network name</label>
+            <input id="ownSsid" maxlength="32" autocomplete="off" spellcheck="false" required>
+            <label for="ownPass">Password <span class="direct-note">(empty for an open network)</span></label>
+            <span class="name-row"><input id="ownPass" maxlength="63" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Show codes</button></span>
+            <p class="direct-why" id="ownError" hidden></p>
+          </form>
+        </details>
+      </div>
       <form class="name-form" id="hostNameForm">
         <label for="hostName">This PC is called</label>
         <span class="name-row"><input id="hostName" maxlength="32" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Save</button></span>

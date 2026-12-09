@@ -53,4 +53,9 @@ public class DesktopPlatform implements Platform {
             return null;
         }
     }
+
+    @Override
+    public rooftop.direct.Hotspot hotspot() {
+        return rooftop.direct.Hotspots.forThisComputer();
+    }
 }

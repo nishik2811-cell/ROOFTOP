@@ -251,7 +251,32 @@ public class SelfTest {
         check("PHONE".equals(pcClient.kind()) && "iOS".equals(pcClient.platform()) && "Safari".equals(pcClient.browser()),
                 "PhoneClient device detection detects iPhone iOS Safari");
 
+        rooftop.direct.DirectSelfTest.run(SelfTest::check);
+        directWeb(room);
+
         System.out.println("all checks passed");
+    }
+
+    /** Rooftop Direct through the web API: only this device's own page can use it, and a session end leaves it on. */
+    private static void directWeb(Rooftop room) throws Exception {
+        String on = webRequest(room, "/api/direct/own", java.util.Map.of(),
+                new ByteArrayInputStream("Asha phone\nkx7m-p2qa-9vte".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        check(on.contains("\"state\":\"on\"") && on.contains("\"own\":true") && on.contains("\"wifiQr\":[") && on.contains("\"directUrl\":\"http"),
+                "the host page can use its own hotspot through Rooftop Direct: join code and link come back");
+        String bad = webRequest(room, "/api/direct/own", java.util.Map.of(),
+                new ByteArrayInputStream("x\nshort".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        check(bad.startsWith("HTTP/1.1 400") && bad.contains("8 to 63"), "a Wi-Fi password that is too short is refused with the rule");
+        room.newSession();
+        check(room.direct().state() == rooftop.direct.Direct.State.ON, "ending a Rooftop session leaves Rooftop Direct and any hotspot on");
+        String phone = webRequest(room, "/api/direct/stop", java.util.Map.of("pin", room.pins().linkKey()), new ByteArrayInputStream(new byte[0]),
+                java.util.Map.of("host", "192.168.1.20:8443", "user-agent", "Mozilla/5.0 (iPhone)"), InetAddress.getByName("192.168.1.77"));
+        String state = webRequest(room, "/api/state", java.util.Map.of("pin", room.pins().linkKey()), new ByteArrayInputStream(new byte[0]),
+                java.util.Map.of("host", "192.168.1.20:8443", "user-agent", "Mozilla/5.0 (iPhone)"), InetAddress.getByName("192.168.1.77"));
+        check(phone.startsWith("HTTP/1.1 404") && room.direct().state() == rooftop.direct.Direct.State.ON && !state.contains("kx7m-p2qa-9vte"),
+                "phones can neither stop Rooftop Direct nor see its password");
+        webRequest(room, "/api/direct/stop", java.util.Map.of(), new ByteArrayInputStream(new byte[0]));
+        check(room.direct().state() == rooftop.direct.Direct.State.OFF, "the host page stops Rooftop Direct");
+        rooftop.net.Network.setDirectIp(null);
     }
 
     private static Platform testPlatform(Path home) {
@@ -298,6 +323,11 @@ public class SelfTest {
 
     private static String webRequest(Rooftop room, String path, java.util.Map<String, String> query, InputStream body,
             java.util.Map<String, String> headers) throws Exception {
+        return webRequest(room, path, query, body, headers, InetAddress.getLoopbackAddress());
+    }
+
+    private static String webRequest(Rooftop room, String path, java.util.Map<String, String> query, InputStream body,
+            java.util.Map<String, String> headers, InetAddress from) throws Exception {
         var request = rooftop.net.Http.Request.class.getDeclaredConstructors()[0];
         var response = rooftop.net.Http.Response.class.getDeclaredConstructors()[0];
         var route = rooftop.net.WebServer.class.getDeclaredMethod("route", rooftop.net.Http.Request.class, rooftop.net.Http.Response.class);
@@ -305,7 +335,7 @@ public class SelfTest {
         response.setAccessible(true);
         route.setAccessible(true);
         var bytes = new java.io.ByteArrayOutputStream();
-        route.invoke(room.web(), request.newInstance("POST", path, query, headers, InetAddress.getLoopbackAddress(), body, 1L),
+        route.invoke(room.web(), request.newInstance("POST", path, query, headers, from, body, 1L),
                 response.newInstance(bytes, false));
         return bytes.toString(java.nio.charset.StandardCharsets.UTF_8);
     }

@@ -128,6 +128,11 @@ jobs:
         timeout-minutes: 5
         run: node test/twins-browser.mjs
 
+      - name: Rooftop Direct, two-step joining
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/direct-browser.mjs
+
       - name: Layout from 320 to 1920 px
         if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         timeout-minutes: 5
