@@ -185,7 +185,7 @@
       fileKey = await subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
       raw.fill(0);
     }
-    if (!fileKey) throw new Error('this file was not sealed for this device');
+    if (!fileKey) throw Object.assign(new Error('this file was not sealed for this device'), { notForMe: true });
     const at = ID + 66 + count * ENTRY;
     const detailsLength = new DataView(header.buffer).getUint32(at);
     const json = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: nonce(fileId, 0, true, true) }, fileKey, header.slice(at + 4, at + 4 + detailsLength)));
