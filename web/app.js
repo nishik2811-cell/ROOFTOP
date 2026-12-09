@@ -104,7 +104,7 @@ async function call(path, options) {
       : pin ? 'That PIN did not work. The PC may have started a new session, so check its screen.' : '');
     throw new PinError();
   }
-  if (!res.ok) throw new Error((await res.text()) || res.statusText);
+  if (!res.ok) throw Object.assign(new Error((await res.text()) || res.statusText), { status: res.status });
   return res;
 }
 
@@ -2964,11 +2964,23 @@ document.addEventListener('click', (e) => {
   if (shareSaves([f])) { e.preventDefault(); return; }
 }, true);
 
-async function receiveOnHost(item) {
+// Two tabs of this PC's page in one browser share the same key, so both could open a file meant for the PC and each
+// save a copy. The browser's lock lets one tab receive it at a time; the next finds it already collected.
+function receiveOnHost(item) {
+  return navigator.locks ? navigator.locks.request('rooftop-sealed-' + item.id, () => receiveOnHostNow(item)) : receiveOnHostNow(item);
+}
+
+async function receiveOnHostNow(item) {
   const receivingSession = state.session;
   let got;
   try {
-    got = await openSealed(item, () => {});
+    try {
+      got = await openSealed(item, () => {});
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      sealedDone.add(item.id); // another tab of this page already received it, or the session ended
+      return;
+    }
     const q = `?session=${encodeURIComponent(receivingSession)}&name=${encodeURIComponent(got.name)}&to=${got.everyone ? '*' : encodeURIComponent(state.meId)}` + (got.sender ? `&as=${encodeURIComponent(got.sender.id)}` : '');
     await call('/api/upload' + q, { method: 'POST', body: got.blob });
     await call(`/api/sealed/${item.id}/ack`, { method: 'POST' });
