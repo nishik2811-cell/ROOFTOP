@@ -78,4 +78,9 @@ final class AndroidPlatform implements Platform {
             return null;
         }
     }
+
+    @Override
+    public rooftop.direct.Hotspot hotspot() {
+        return new AndroidHotspot(context);
+    }
 }

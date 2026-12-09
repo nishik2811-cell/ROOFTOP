@@ -86,6 +86,7 @@ public class RooftopService extends Service {
         Diag.add("sharing service started" + (intent == null ? " again by Android after the app was closed" : "")
                 + (intent != null && STOP.equals(intent.getAction()) ? ": Stop tapped" : ""));
         if (intent != null && STOP.equals(intent.getAction())) {
+            stopDirect();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             // ponytail: ends the whole process so every socket closes at once; a clean shutdown path can come later
@@ -97,6 +98,7 @@ public class RooftopService extends Service {
     @Override
     public void onDestroy() {
         Diag.add("sharing service stopped");
+        stopDirect();
         if (multicast != null && multicast.isHeld()) multicast.release();
         super.onDestroy();
     }
@@ -108,8 +110,15 @@ public class RooftopService extends Service {
     @Override
     public void onTimeout(int startId, int fgsType) {
         Diag.add("Android's 6-hour limit for background sharing ran out: sharing stops until the app is opened again");
+        stopDirect();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+    }
+
+    /** A Rooftop Direct hotspot ends with the app; a hotspot the user turned on is left alone. */
+    private static void stopDirect() {
+        Rooftop running = app();
+        if (running != null) running.direct().shutdown();
     }
 
     @Override
@@ -125,7 +134,7 @@ public class RooftopService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("Rooftop is sharing")
-                .setContentText("Tap to open. Devices on this Wi-Fi or hotspot can send you files.")
+                .setContentText("Tap to open. Devices on this Wi-Fi, hotspot or Rooftop Direct can send you files.")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
                 .setOngoing(true)

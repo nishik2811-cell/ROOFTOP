@@ -33,6 +33,8 @@ import rooftop.Rooftop;
 public class MainActivity extends Activity {
     private static final String HOME = "http://127.0.0.1:8080/";
     private static final int PICK_FILES = 1;
+    private static final int DIRECT_PERMISSION = 7;
+    private java.util.function.Consumer<Boolean> directAnswer; // waiting for the Rooftop Direct permission
 
     private static final int MAX_RETRIES = 4; // the server is up before the first load (whenReady), so a few is plenty
     private static final int START_TIMEOUT_MS = 12_000;
@@ -60,6 +62,12 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
         }
         startForegroundService(new Intent(this, RooftopService.class));
+        // Rooftop Direct asks for its permission through this screen, the only place Android shows the question
+        AndroidHotspot.asker = (permissions, answer) -> runOnUiThread(() -> {
+            if (isDestroyed()) { answer.accept(false); return; }
+            directAnswer = answer;
+            requestPermissions(permissions, DIRECT_PERMISSION);
+        });
 
         getWindow().setStatusBarColor(Color.parseColor("#171615"));
         getWindow().setNavigationBarColor(Color.parseColor("#171615"));
@@ -366,7 +374,19 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != DIRECT_PERMISSION || directAnswer == null) return;
+        boolean all = results.length > 0;
+        for (int r : results) all &= r == PackageManager.PERMISSION_GRANTED;
+        log("Rooftop Direct permission " + (all ? "allowed" : "refused"));
+        directAnswer.accept(all);
+        directAnswer = null;
+    }
+
+    @Override
     protected void onDestroy() {
+        if (directAnswer != null) { directAnswer.accept(false); directAnswer = null; }
         // a screen Android destroys to rebuild it says which setting changed (a mask of ActivityInfo.CONFIG_* values)
         log("screen destroyed" + (isFinishing() ? " (closed)" : "") + (isChangingConfigurations()
                 ? " to rebuild it, changes 0x" + Integer.toHexString(getChangingConfigurations()) : ""));

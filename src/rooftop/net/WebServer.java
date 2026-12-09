@@ -194,6 +194,11 @@ public class WebServer {
                 if (local) res.send(200, JSON, connectJson());
                 else res.send(404, TEXT, "not found");
             }
+            case "/direct/start", "/direct/stop", "/direct/check", "/direct/own" -> { // only this device's own page
+                if (!local) res.send(404, TEXT, "not found");
+                else if (!post) res.send(405, TEXT, "POST only");
+                else directApi(req, res, route.substring("/direct/".length()));
+            }
             case "/upload" -> {
                 if (!local) { // other devices send end-to-end encrypted files only (see /sealed/upload)
                     req.body.skip(Math.max(0, req.length));
@@ -566,26 +571,60 @@ public class WebServer {
         return out.toString();
     }
 
-    private static String qrJson(String text) {
+    private static String qrRows(String text) {
         StringJoiner rows = new StringJoiner(",", "[", "]");
         for (boolean[] row : QrCode.encode(text)) {
             StringBuilder sb = new StringBuilder(row.length);
             for (boolean dark : row) sb.append(dark ? '1' : '0');
             rows.add("\"" + sb + "\"");
         }
-        return "{\"qr\":" + rows + "}";
+        return rows.toString();
     }
 
+    private static String qrJson(String text) {
+        return "{\"qr\":" + qrRows(text) + "}";
+    }
+
+    /** For this device's own page only: the join links, the PIN and Rooftop Direct (with its Wi-Fi password). */
     private String connectJson() throws IOException {
         String url = phoneUrl(Network.lanIp());
-        StringJoiner rows = new StringJoiner(",", "[", "]");
-        for (boolean[] row : QrCode.encode(url)) {
-            StringBuilder sb = new StringBuilder(row.length);
-            for (boolean dark : row) sb.append(dark ? '1' : '0');
-            rows.add("\"" + sb + "\"");
-        }
+        rooftop.direct.Direct direct = app.direct();
+        String directIp = direct.ip();
+        String wifi = direct.wifiQrText();
+        String directUrl = directIp != null ? phoneUrl(directIp) : null;
         return "{\"url\":" + Texts.json(url) + ",\"pin\":" + Texts.json(app.pins().pin()) + ",\"secure\":" + "https".equals(scheme)
-                + ",\"qr\":" + rows + "}";
+                + ",\"qr\":" + qrRows(url)
+                + ",\"direct\":" + direct.json()
+                + ",\"directUrl\":" + (directUrl != null ? Texts.json(directUrl) : "null")
+                + ",\"directQr\":" + (directUrl != null ? qrRows(directUrl) : "null")
+                + ",\"wifiQr\":" + (wifi != null && wifi.getBytes(StandardCharsets.UTF_8).length <= QrCode.MAX_BYTES ? qrRows(wifi) : "null") + "}";
+    }
+
+    /** Rooftop Direct, for this device's own page: start, stop, check again, or use a hotspot the user made. */
+    private void directApi(Http.Request req, Http.Response res, String action) throws IOException {
+        rooftop.direct.Direct direct = app.direct();
+        switch (action) {
+            case "start" -> direct.start();
+            case "stop" -> direct.stop();
+            case "check" -> direct.recheck();
+            case "own" -> {
+                String[] lines = new String(rooftop.util.Streams.readUpTo(req.body, 400), StandardCharsets.UTF_8).split("\n", 2);
+                String name = lines[0].strip();
+                String password = lines.length > 1 ? lines[1].replace("\r", "") : "";
+                String hosted = rooftop.direct.Hotspots.hostedAddress();
+                try {
+                    direct.useOwn(name, password, hosted != null ? hosted : Network.lanIp());
+                } catch (IllegalArgumentException e) {
+                    res.send(400, JSON, "{\"error\":" + Texts.json(e.getMessage()) + "}");
+                    return;
+                }
+            }
+            default -> {
+                res.send(404, TEXT, "not found");
+                return;
+            }
+        }
+        res.send(200, JSON, connectJson());
     }
 
     private void serveFile(Http.Request req, Http.Response res, String rawName) throws IOException {

@@ -3,17 +3,31 @@ package rooftop.util;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
-/** QR code encoder, standard library only: version 3, error correction L, mask 0 (URLs up to 53 bytes). */
+/**
+ * QR code encoder, standard library only: versions 3 to 9, error correction L, the mask that scans best. Picks the smallest version
+ * that fits, from 53 bytes (a Rooftop link) to 230 (a Wi-Fi join code with a long name and password).
+ */
 public final class QrCode {
     private QrCode() {
     }
 
+    /** Per version 3..9 at level L: data codewords per block, ECC codewords per block, blocks, alignment centres. */
+    private static final int[][] SPEC = {
+            {55, 15, 1, 22}, {80, 20, 1, 26}, {108, 26, 1, 30}, {68, 18, 2, 34},
+            {78, 20, 2, 22, 38}, {97, 24, 2, 24, 42}, {116, 30, 2, 26, 46}};
+
+    /** The most bytes {@link #encode} takes. */
+    public static final int MAX_BYTES = SPEC[SPEC.length - 1][0] * SPEC[SPEC.length - 1][2] - 2;
+
     public static boolean[][] encode(String text) {
         byte[] in = text.getBytes(StandardCharsets.UTF_8);
-        int size = 29, dataLen = 55, eccLen = 15;
-        if (in.length > 53) throw new IllegalArgumentException("QR text too long");
+        int v = 0;
+        while (v < SPEC.length && in.length > SPEC[v][0] * SPEC[v][2] - 2) v++;
+        if (v == SPEC.length) throw new IllegalArgumentException("QR text too long");
+        int version = v + 3, size = 17 + 4 * version;
+        int blockData = SPEC[v][0], eccLen = SPEC[v][1], blocks = SPEC[v][2], dataLen = blockData * blocks;
         boolean[][] dark = new boolean[size][size], fixed = new boolean[size][size];
-        // function patterns: timing lines, 3 finders, 1 alignment, format bits
+        // function patterns: timing lines, 3 finders, alignment patterns, format bits (and version bits from 7)
         for (int i = 0; i < size; i++) { put(dark, fixed, 6, i, i % 2 == 0); put(dark, fixed, i, 6, i % 2 == 0); }
         for (int[] c : new int[][]{{3, 3}, {size - 4, 3}, {3, size - 4}})
             for (int dy = -4; dy <= 4; dy++)
@@ -21,9 +35,86 @@ public final class QrCode {
                     int x = c[0] + dx, y = c[1] + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
                     if (x >= 0 && x < size && y >= 0 && y < size) put(dark, fixed, x, y, d != 2 && d != 4);
                 }
-        for (int dy = -2; dy <= 2; dy++)
-            for (int dx = -2; dx <= 2; dx++) put(dark, fixed, 22 + dx, 22 + dy, Math.max(Math.abs(dx), Math.abs(dy)) != 1);
-        int fmt = 1 << 3; // ECC level L = 01, mask 000
+        int[] align = new int[SPEC[v].length - 2];
+        align[0] = 6;
+        System.arraycopy(SPEC[v], 3, align, 1, align.length - 1);
+        for (int ax : align)
+            for (int ay : align) {
+                if ((ax == 6 && ay == 6) || (ax == 6 && ay == size - 7) || (ax == size - 7 && ay == 6)) continue; // finders
+                for (int dy = -2; dy <= 2; dy++)
+                    for (int dx = -2; dx <= 2; dx++) put(dark, fixed, ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) != 1);
+            }
+        drawFormat(dark, fixed, 0); // reserves the format area; drawn again for the chosen mask
+        if (version >= 7) {
+            int vr = version;
+            for (int i = 0; i < 12; i++) vr = (vr << 1) ^ ((vr >>> 11) * 0x1F25);
+            int vbits = version << 12 | vr;
+            for (int i = 0; i < 18; i++) {
+                int a = size - 11 + i % 3, b = i / 3;
+                put(dark, fixed, a, b, bit(vbits, i));
+                put(dark, fixed, b, a, bit(vbits, i));
+            }
+        }
+        // data: byte mode header, payload, terminator, padding; split into blocks, each with Reed-Solomon ECC, interleaved
+        byte[] payload = new byte[dataLen];
+        int pos = 0;
+        long acc = 0b0100L << 8 | in.length;
+        int accBits = 12;
+        for (byte b : in) { acc = acc << 8 | (b & 0xFF); accBits += 8; while (accBits >= 8) payload[pos++] = (byte) (acc >>> (accBits -= 8)); }
+        if (accBits > 0) payload[pos++] = (byte) (acc << (8 - accBits)); // terminator zeros fill the rest
+        for (int pad = 0xEC; pos < dataLen; pad ^= 0xEC ^ 0x11) payload[pos++] = (byte) pad;
+        byte[] data = new byte[(blockData + eccLen) * blocks];
+        int out = 0;
+        for (int i = 0; i < blockData; i++)
+            for (int k = 0; k < blocks; k++) data[out++] = payload[k * blockData + i];
+        byte[][] ecc = new byte[blocks][];
+        for (int k = 0; k < blocks; k++) ecc[k] = rsRemainder(Arrays.copyOfRange(payload, k * blockData, (k + 1) * blockData), eccLen);
+        for (int i = 0; i < eccLen; i++)
+            for (int k = 0; k < blocks; k++) data[out++] = ecc[k][i];
+        // zigzag placement in 2-column strips from the bottom-right
+        int i = 0;
+        for (int right = size - 1; right >= 1; right -= 2) {
+            if (right == 6) right = 5;
+            for (int vert = 0; vert < size; vert++)
+                for (int j = 0; j < 2; j++) {
+                    int x = right - j, y = ((right + 1) & 2) == 0 ? size - 1 - vert : vert;
+                    if (fixed[y][x]) continue;
+                    if (i < data.length * 8) dark[y][x] = bit(data[i >>> 3], 7 - (i & 7));
+                    i++;
+                }
+        }
+        // each of the 8 masks, scored as the standard says (long runs, blocks, finder look-alikes, dark balance)
+        boolean[][] best = null;
+        int bestScore = Integer.MAX_VALUE;
+        for (int mask = 0; mask < 8; mask++) {
+            boolean[][] m = new boolean[size][];
+            for (int y = 0; y < size; y++) m[y] = dark[y].clone();
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++) if (!fixed[y][x] && masked(mask, x, y)) m[y][x] = !m[y][x];
+            drawFormat(m, fixed, mask);
+            int score = penalty(m);
+            if (score < bestScore) { bestScore = score; best = m; }
+        }
+        return best;
+    }
+
+    private static boolean masked(int mask, int x, int y) {
+        return switch (mask) {
+            case 0 -> (x + y) % 2 == 0;
+            case 1 -> y % 2 == 0;
+            case 2 -> x % 3 == 0;
+            case 3 -> (x + y) % 3 == 0;
+            case 4 -> (x / 3 + y / 2) % 2 == 0;
+            case 5 -> x * y % 2 + x * y % 3 == 0;
+            case 6 -> (x * y % 2 + x * y % 3) % 2 == 0;
+            default -> ((x + y) % 2 + x * y % 3) % 2 == 0;
+        };
+    }
+
+    /** The 15 format bits: error correction L and the mask, twice. */
+    private static void drawFormat(boolean[][] dark, boolean[][] fixed, int mask) {
+        int size = dark.length;
+        int fmt = 1 << 3 | mask; // ECC level L = 01
         int rem = fmt;
         for (int i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
         int bits = (fmt << 10 | rem) ^ 0x5412;
@@ -35,30 +126,31 @@ public final class QrCode {
         for (int i = 0; i < 8; i++) put(dark, fixed, size - 1 - i, 8, bit(bits, i));
         for (int i = 8; i < 15; i++) put(dark, fixed, 8, size - 15 + i, bit(bits, i));
         put(dark, fixed, 8, size - 8, true);
-        // data: byte mode header, payload, terminator, padding, then Reed-Solomon ECC
-        byte[] data = new byte[dataLen + eccLen];
-        int pos = 0;
-        long acc = 0b0100L << 8 | in.length;
-        int accBits = 12;
-        for (byte b : in) { acc = acc << 8 | (b & 0xFF); accBits += 8; while (accBits >= 8) data[pos++] = (byte) (acc >>> (accBits -= 8)); }
-        if (accBits > 0) data[pos++] = (byte) (acc << (8 - accBits)); // terminator zeros fill the rest
-        for (int pad = 0xEC; pos < dataLen; pad ^= 0xEC ^ 0x11) data[pos++] = (byte) pad;
-        byte[] ecc = rsRemainder(Arrays.copyOf(data, dataLen), eccLen);
-        System.arraycopy(ecc, 0, data, dataLen, eccLen);
-        // zigzag placement in 2-column strips from the bottom-right, then mask 0
-        int i = 0;
-        for (int right = size - 1; right >= 1; right -= 2) {
-            if (right == 6) right = 5;
-            for (int vert = 0; vert < size; vert++)
-                for (int j = 0; j < 2; j++) {
-                    int x = right - j, y = ((right + 1) & 2) == 0 ? size - 1 - vert : vert;
-                    if (fixed[y][x]) continue;
-                    if (i < data.length * 8) dark[y][x] = bit(data[i >>> 3], 7 - (i & 7));
-                    i++;
-                    if ((x + y) % 2 == 0) dark[y][x] = !dark[y][x];
+    }
+
+    private static int penalty(boolean[][] m) {
+        int n = m.length, score = 0, darkCount = 0;
+        for (int pass = 0; pass < 2; pass++)
+            for (int a = 0; a < n; a++) {
+                int run = 1;
+                int pattern = 0; // the last 11 modules as bits, for finder look-alikes
+                for (int b = 0; b < n; b++) {
+                    boolean v = pass == 0 ? m[a][b] : m[b][a];
+                    if (b > 0) {
+                        boolean prev = pass == 0 ? m[a][b - 1] : m[b - 1][a];
+                        if (v == prev) { if (++run == 5) score += 3; else if (run > 5) score++; } else run = 1;
+                    }
+                    pattern = (pattern << 1 | (v ? 1 : 0)) & 0x7FF;
+                    if (b >= 10 && (pattern == 0b10111010000 || pattern == 0b00001011101)) score += 40;
                 }
-        }
-        return dark;
+            }
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                if (m[y][x]) darkCount++;
+                if (y + 1 < n && x + 1 < n && m[y][x] == m[y][x + 1] && m[y][x] == m[y + 1][x] && m[y][x] == m[y + 1][x + 1]) score += 3;
+            }
+        score += Math.abs(darkCount * 20 - n * n * 10) / (n * n) * 10;
+        return score;
     }
 
     private static void put(boolean[][] dark, boolean[][] fixed, int x, int y, boolean v) { dark[y][x] = v; fixed[y][x] = true; }
