@@ -138,6 +138,7 @@ node test/twins-browser.mjs
 node test/file-type-browser.mjs
 node test/names-browser.mjs
 node test/direct-browser.mjs
+node test/host-pages-browser.mjs
 ```
 
 Set `ROOFTOP_PLAYWRIGHT=/path/to/playwright/index.mjs` if Playwright is not installed in the project, and `ROOFTOP_BROWSER_CHANNEL=chrome` to use the Chrome already on the computer.
