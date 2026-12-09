@@ -11,3 +11,5 @@ android/build/
 .rooftop/
 .DS_Store
 test/layout-shots/
+node_modules/
+build/

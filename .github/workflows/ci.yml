@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# read-only: CI only checks out and tests the code
+permissions:
+  contents: read
+
+# a newer push to the same branch or pull request replaces the run in progress
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  java:
+    name: Java ${{ matrix.java }} - compile and self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['22', '25'] # the oldest Java Rooftop supports, and the current LTS
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - name: Compile every class
+        run: javac -Xlint:all,-serial -d build/classes $(find src -name '*.java')
+
+      - name: Self-test (file names, transfers, resume, SPAKE2 pairing, PIN guard, sealed storage)
+        run: java src/rooftop/SelfTest.java
+
+  browser:
+    name: Browser tests (Playwright, Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ROOFTOP_TEST_RESET: '1' # the host is thrown away after the run, so the session-reset checks can run too
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the host log path # e2e and chat tests read the host's log to check it never shows private data
+        run: echo "ROOFTOP_LOG=$RUNNER_TEMP/rooftop.log" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install Playwright
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        id: browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium and its system libraries
+        run: |
+          if [ "${{ steps.browsers.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Start Rooftop
+        id: host
+        run: |
+          # the host reads commands from stdin; keep it open so the host keeps running
+          nohup sh -c 'sleep infinity | java src/rooftop/Main.java' > "$ROOFTOP_LOG" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://localhost:8080/api/connect > /dev/null; then
+              echo "Rooftop is up after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Rooftop did not start within 90 seconds"
+          cat "$ROOFTOP_LOG"
+          exit 1
+
+      # names first: it covers the host's own page asking for a name, which only happens on a fresh host
+      - name: Name screen
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/names-browser.mjs
+
+      - name: File transfer, end-to-end encrypted
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/e2e-browser.mjs
+
+      - name: Batch transfer to selected devices
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/batch-browser.mjs
+
+      - name: Streaming decryption and resume
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/transfer-state.mjs
+
+      - name: File types never run as pages
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/file-type-browser.mjs
+
+      - name: Encrypted chat
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/chat-browser.mjs
+
+      - name: Same name on two devices
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/twins-browser.mjs
+
+      - name: Layout from 320 to 1920 px
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node test/layout-check.mjs
+
+      - name: Upload host log and screenshots
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-output
+          path: |
+            ${{ runner.temp }}/rooftop.log
+            test/layout-shots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android:
+    name: Android app - build check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Make sure Android platform 35 and build-tools 35.0.0 are installed
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/d8" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          fi
+
+      # Builds and verifies the whole APK with a throwaway signing key. This checks that it still builds;
+      # the committed Rooftop.apk is not replaced, and nothing is uploaded.
+      - name: Build the APK
+        run: sh android/build.sh

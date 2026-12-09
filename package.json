@@ -1,0 +1,11 @@
+{
+  "name": "rooftop-tests",
+  "private": true,
+  "description": "Browser checks for Rooftop (the app itself needs no Node.js)",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
