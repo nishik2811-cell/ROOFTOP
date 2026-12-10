@@ -2964,6 +2964,14 @@ document.addEventListener('click', (e) => {
   if (shareSaves([f])) { e.preventDefault(); return; }
 }, true);
 
+/** A file for the PC that only the other browser's page can open: say so if it is still waiting there after a moment. */
+function waitingElsewhere(id) {
+  setTimeout(() => {
+    if ((state.sealed || []).some((s) => s.id === id))
+      toast('A file for this PC is waiting for the Rooftop page in your other browser. Open Rooftop there to receive it.', 8000);
+  }, 10000);
+}
+
 // Two tabs of this PC's page in one browser share the same key, so both could open a file meant for the PC and each
 // save a copy. The browser's lock lets one tab receive it at a time; the next finds it already collected.
 function receiveOnHost(item) {
@@ -2977,9 +2985,10 @@ async function receiveOnHostNow(item) {
     try {
       got = await openSealed(item, () => {});
     } catch (e) {
-      if (e.status !== 404) throw e;
-      sealedDone.add(item.id); // another tab of this page already received it, or the session ended
-      return;
+      if (e.status === 404) { sealedDone.add(item.id); return; } // another tab of this page already received it, or the session ended
+      // Open in two browsers, the one opened last holds the PC's key and receives files for the PC; this one cannot.
+      if (e.notForMe && state.youKey && state.youKey !== myKey) { sealedDone.add(item.id); waitingElsewhere(item.id); return; }
+      throw e;
     }
     const q = `?session=${encodeURIComponent(receivingSession)}&name=${encodeURIComponent(got.name)}&to=${got.everyone ? '*' : encodeURIComponent(state.meId)}` + (got.sender ? `&as=${encodeURIComponent(got.sender.id)}` : '');
     await call('/api/upload' + q, { method: 'POST', body: got.blob });
